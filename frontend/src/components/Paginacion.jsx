@@ -32,10 +32,9 @@ export default function Paginacion({ pagina, totalPaginas, total, porPagina, onC
             <button
               key={n}
               onClick={() => onChange(n)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                pagina === n
-                  ? 'bg-[#1A2E4A] text-white border-[#1A2E4A]'
-                  : 'border-gray-300 hover:bg-gray-50'
+              style={pagina === n ? { backgroundColor: 'var(--t-primary)', borderColor: 'var(--t-primary)', color: '#fff' } : {}}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                pagina === n ? '' : 'border-gray-300 hover:bg-gray-50'
               }`}
             >
               {n}

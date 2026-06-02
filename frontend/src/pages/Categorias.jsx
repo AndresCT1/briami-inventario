@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../api/axios'
 import Toast from '../components/Toast'
+import ConfirmModal from '../components/ConfirmModal'
 import { useToast } from '../utils/useToast'
 
 export default function Categorias() {
@@ -11,7 +12,8 @@ export default function Categorias() {
   const [nombre, setNombre] = useState('')
   const [descripcion, setDescripcion] = useState('')
   const [prefijo, setPrefijo] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError]   = useState('')
+  const [confirmElim, setConfirmElim] = useState(null)
 
   const generarPrefijo = (texto) => {
     const limpio = texto.normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -76,14 +78,17 @@ export default function Categorias() {
     }
   }
 
-  const eliminar = async (cat) => {
-    if (!confirm(`¿Eliminar la categoría "${cat.nombre}"?`)) return
+  const eliminar = (cat) => setConfirmElim(cat)
+
+  const confirmarEliminar = async () => {
     try {
-      await api.delete(`/categorias/${cat.id}/`)
+      await api.delete(`/categorias/${confirmElim.id}/`)
       cargar()
       mostrar('Categoría eliminada.')
     } catch {
-      alert('No se puede eliminar: la categoría tiene productos asociados.')
+      mostrar('No se puede eliminar: tiene productos asociados.', 'error')
+    } finally {
+      setConfirmElim(null)
     }
   }
 
@@ -225,6 +230,14 @@ export default function Categorias() {
       )}
 
       {/* Toast */}
+      <ConfirmModal
+        isOpen={!!confirmElim}
+        titulo="¿Eliminar categoría?"
+        mensaje={confirmElim ? `Se eliminará "${confirmElim.nombre}". Solo es posible si no tiene productos activos.` : ''}
+        onConfirm={confirmarEliminar}
+        onCancel={() => setConfirmElim(null)}
+        labelOk="Sí, eliminar"
+      />
       {toast && <Toast mensaje={toast.mensaje} tipo={toast.tipo} onClose={cerrar} />}
     </div>
   )

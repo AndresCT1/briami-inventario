@@ -1,7 +1,21 @@
 import { useEffect, useState, useMemo } from 'react'
 import api from '../api/axios'
 import Toast from '../components/Toast'
+import ConfirmModal from '../components/ConfirmModal'
+import EmptyState from '../components/EmptyState'
 import { useToast } from '../utils/useToast'
+
+// Valida RUC peruano: 11 dígitos, tipo 10/15/17/20, dígito verificador
+function validarRUC(ruc) {
+  if (!/^\d{11}$/.test(ruc)) return false
+  const prefijosValidos = ['10', '15', '17', '20']
+  if (!prefijosValidos.some(p => ruc.startsWith(p))) return false
+  const factores = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2]
+  const suma     = factores.reduce((acc, f, i) => acc + parseInt(ruc[i]) * f, 0)
+  const resto    = suma % 11
+  const digito   = resto < 2 ? resto : 11 - resto
+  return digito === parseInt(ruc[10])
+}
 
 export default function Proveedores() {
   const [proveedores, setProveedores] = useState([])
@@ -12,6 +26,7 @@ export default function Proveedores() {
   const [error, setError]             = useState('')
   const [busqueda, setBusqueda]       = useState('')
   const [orden, setOrden]             = useState('nombre')
+  const [confirm, setConfirm]         = useState(null) // { prov } cuando está abierto
   const { toast, mostrar, cerrar }    = useToast()
 
   const filtrados = useMemo(() => {
@@ -65,8 +80,9 @@ export default function Proveedores() {
 
   const guardar = async () => {
     setError('')
-    if (!form.nombre.trim()) {
-      setError('El nombre es obligatorio.')
+    if (!form.nombre.trim()) { setError('El nombre es obligatorio.'); return }
+    if (form.ruc && !validarRUC(form.ruc)) {
+      setError('RUC inválido. Debe tener 11 dígitos y ser un RUC peruano válido.')
       return
     }
     try {
@@ -83,14 +99,17 @@ export default function Proveedores() {
     }
   }
 
-  const eliminar = async (prov) => {
-    if (!confirm(`¿Eliminar el proveedor "${prov.nombre}"?`)) return
+  const eliminar = (prov) => setConfirm(prov)
+
+  const confirmarEliminar = async () => {
     try {
-      await api.delete(`/proveedores/${prov.id}/`)
+      await api.delete(`/proveedores/${confirm.id}/`)
       cargar()
       mostrar('Proveedor eliminado.')
     } catch {
-      alert('No se pudo eliminar el proveedor.')
+      mostrar('No se pudo eliminar el proveedor.', 'error')
+    } finally {
+      setConfirm(null)
     }
   }
 
@@ -150,66 +169,54 @@ export default function Proveedores() {
         </p>
       </div>
 
-      {/* Tabla */}
+      {/* Tabla responsive */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {cargando ? (
           <div className="text-center py-16 text-gray-400">Cargando...</div>
+        ) : filtrados.length === 0 ? (
+          <EmptyState
+            icono={busqueda ? '🔍' : '🏭'}
+            titulo={busqueda ? `Sin resultados para "${busqueda}"` : 'No hay proveedores registrados'}
+            descripcion={busqueda ? 'Prueba con otro nombre, RUC o correo.' : 'Agrega tu primer proveedor para comenzar.'}
+            accion={!busqueda ? '+ Nuevo proveedor' : undefined}
+            onAccion={!busqueda ? abrirNuevo : undefined}
+          />
         ) : (
-          <table className="w-full text-sm">
-            <thead style={{ backgroundColor: 'var(--t-primary)' }} className="text-white">
-              <tr>
-                <th
-                  onClick={() => setOrden(orden === 'nombre' ? '-nombre' : 'nombre')}
-                  className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none"
-                >
-                  Nombre {orden === 'nombre' ? '↑' : orden === '-nombre' ? '↓' : '↕'}
-                </th>
-                <th
-                  onClick={() => setOrden(orden === 'ruc' ? '-ruc' : 'ruc')}
-                  className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none"
-                >
-                  RUC {orden === 'ruc' ? '↑' : orden === '-ruc' ? '↓' : '↕'}
-                </th>
-                <th className="text-left px-4 py-3 font-semibold">Teléfono</th>
-                <th className="text-left px-4 py-3 font-semibold">Correo</th>
-                <th className="text-left px-4 py-3 font-semibold">Dirección</th>
-                <th className="text-center px-4 py-3 font-semibold">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtrados.length === 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[700px]">
+              <thead style={{ backgroundColor: 'var(--t-primary)' }} className="text-white">
                 <tr>
-                  <td colSpan="6" className="text-center py-12 text-gray-400">
-                    {busqueda ? `Sin resultados para "${busqueda}".` : 'No hay proveedores registrados.'}
-                  </td>
+                  <th onClick={() => setOrden(orden === 'nombre' ? '-nombre' : 'nombre')}
+                    className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none">
+                    Nombre {orden === 'nombre' ? '↑' : orden === '-nombre' ? '↓' : '↕'}
+                  </th>
+                  <th onClick={() => setOrden(orden === 'ruc' ? '-ruc' : 'ruc')}
+                    className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none">
+                    RUC {orden === 'ruc' ? '↑' : orden === '-ruc' ? '↓' : '↕'}
+                  </th>
+                  <th className="text-left px-4 py-3 font-semibold">Teléfono</th>
+                  <th className="text-left px-4 py-3 font-semibold">Correo</th>
+                  <th className="text-left px-4 py-3 font-semibold hidden lg:table-cell">Dirección</th>
+                  <th className="text-center px-4 py-3 font-semibold">Acciones</th>
                 </tr>
-              ) : (
-                filtrados.map((p, i) => (
+              </thead>
+              <tbody>
+                {filtrados.map((p, i) => (
                   <tr key={p.id} className={`border-b border-gray-50 ${i % 2 === 0 ? 'bg-gray-50' : 'bg-white'} hover:bg-blue-50 transition-colors`}>
                     <td className="px-4 py-3 font-semibold t-text-primary">{p.nombre}</td>
                     <td className="px-4 py-3 font-mono text-sm text-gray-600">{p.ruc || '—'}</td>
                     <td className="px-4 py-3 text-gray-600">{p.telefono || '—'}</td>
                     <td className="px-4 py-3 text-gray-600">{p.correo || '—'}</td>
-                    <td className="px-4 py-3 text-gray-500 text-xs">{p.direccion || '—'}</td>
+                    <td className="px-4 py-3 text-gray-500 text-xs hidden lg:table-cell">{p.direccion || '—'}</td>
                     <td className="px-4 py-3 text-center space-x-3">
-                      <button
-                        onClick={() => abrirEditar(p)}
-                        className="t-text-secondary hover:underline text-xs font-semibold"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => eliminar(p)}
-                        className="text-red-600 hover:underline text-xs font-semibold"
-                      >
-                        Eliminar
-                      </button>
+                      <button onClick={() => abrirEditar(p)} className="t-text-secondary hover:underline text-xs font-semibold">Editar</button>
+                      <button onClick={() => eliminar(p)} className="text-red-600 hover:underline text-xs font-semibold">Eliminar</button>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -223,11 +230,11 @@ export default function Proveedores() {
 
             <div className="space-y-3">
               {[
-                { campo: 'nombre', label: 'Nombre / Razón social', ph: 'Ej: Cementos Yura' },
-                { campo: 'ruc', label: 'RUC', ph: '20100030355' },
-                { campo: 'telefono', label: 'Teléfono', ph: '054-123456' },
-                { campo: 'correo', label: 'Correo', ph: 'ventas@proveedor.com' },
-                { campo: 'direccion', label: 'Dirección', ph: 'Dirección del proveedor' },
+                { campo: 'nombre',   label: 'Nombre / Razón social', ph: 'Ej: Cementos Yura' },
+                { campo: 'ruc',      label: 'RUC',                   ph: '20100030355'        },
+                { campo: 'telefono', label: 'Teléfono',               ph: '054-123456'         },
+                { campo: 'correo',   label: 'Correo',                 ph: 'ventas@proveedor.com'},
+                { campo: 'direccion',label: 'Dirección',              ph: 'Dirección del proveedor'},
               ].map(({ campo, label, ph }) => (
                 <div key={campo}>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
@@ -236,8 +243,19 @@ export default function Proveedores() {
                     value={form[campo]}
                     onChange={(e) => cambiar(campo, e.target.value)}
                     placeholder={ph}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+                    className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A] ${
+                      campo === 'ruc' && form.ruc && !validarRUC(form.ruc)
+                        ? 'border-red-300 bg-red-50'
+                        : campo === 'ruc' && form.ruc && validarRUC(form.ruc)
+                        ? 'border-green-400 bg-green-50'
+                        : 'border-gray-300'
+                    }`}
                   />
+                  {campo === 'ruc' && form.ruc && (
+                    <p className={`text-xs mt-0.5 ${validarRUC(form.ruc) ? 'text-green-600' : 'text-red-500'}`}>
+                      {validarRUC(form.ruc) ? '✔ RUC válido' : '✕ RUC inválido (11 dígitos, dígito verificador)'}
+                    </p>
+                  )}
                 </div>
               ))}
               {error && (
@@ -264,7 +282,16 @@ export default function Proveedores() {
           </div>
         </div>
       )}
-      {/* Toast */}
+      {/* Confirmar eliminación */}
+      <ConfirmModal
+        isOpen={!!confirm}
+        titulo="¿Eliminar proveedor?"
+        mensaje={confirm ? `Se eliminará "${confirm.nombre}" permanentemente. Esta acción no se puede deshacer.` : ''}
+        onConfirm={confirmarEliminar}
+        onCancel={() => setConfirm(null)}
+        labelOk="Sí, eliminar"
+      />
+
       {toast && <Toast mensaje={toast.mensaje} tipo={toast.tipo} onClose={cerrar} />}
     </div>
   )

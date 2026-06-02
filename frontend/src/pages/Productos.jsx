@@ -3,6 +3,8 @@ import api from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import Toast from '../components/Toast'
 import Paginacion from '../components/Paginacion'
+import ConfirmModal from '../components/ConfirmModal'
+import EmptyState from '../components/EmptyState'
 import { useToast } from '../utils/useToast'
 
 const UNIDADES = [
@@ -43,6 +45,7 @@ export default function Productos() {
     unidad_medida: 'UND', stock_minimo: ''
   })
   const [cargandoCodigo, setCargandoCodigo] = useState(false)
+  const [confirmDesactivar, setConfirmDesactivar] = useState(null)
 
   const cargar = () => {
     setCargando(true)
@@ -145,14 +148,17 @@ export default function Productos() {
     }
   }
 
-  const desactivar = async (p) => {
-    if (!confirm(`¿Desactivar el producto "${p.nombre}"?\n\nEl historial del Kardex se conserva.`)) return
+  const desactivar = (p) => setConfirmDesactivar(p)
+
+  const confirmarDesactivar = async () => {
     try {
-      await api.delete(`/productos/${p.id}/`)
+      await api.delete(`/productos/${confirmDesactivar.id}/`)
       cargar()
       mostrar('Producto desactivado correctamente.')
     } catch {
       mostrar('No se pudo desactivar el producto.', 'error')
+    } finally {
+      setConfirmDesactivar(null)
     }
   }
 
@@ -274,8 +280,14 @@ export default function Productos() {
             <tbody>
               {productosPaginados.length === 0 ? (
                 <tr>
-                  <td colSpan={esAdmin ? 9 : 8} className="text-center py-10 text-gray-400">
-                    No se encontraron productos.
+                  <td colSpan={esAdmin ? 9 : 8}>
+                    <EmptyState
+                      icono={hayFiltros ? '🔍' : '📦'}
+                      titulo={hayFiltros ? 'Sin resultados con los filtros aplicados' : 'No hay productos registrados'}
+                      descripcion={hayFiltros ? 'Prueba cambiando la búsqueda, categoría o estado.' : 'Crea tu primer producto para comenzar a gestionar el inventario.'}
+                      accion={!hayFiltros && esAdmin ? '+ Nuevo producto' : undefined}
+                      onAccion={!hayFiltros && esAdmin ? abrirNuevo : undefined}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -475,6 +487,15 @@ export default function Productos() {
         </div>
       )}
 
+      <ConfirmModal
+        isOpen={!!confirmDesactivar}
+        titulo="¿Desactivar producto?"
+        mensaje={confirmDesactivar ? `Se desactivará "${confirmDesactivar.nombre}". El historial del Kardex se conserva intacto.` : ''}
+        onConfirm={confirmarDesactivar}
+        onCancel={() => setConfirmDesactivar(null)}
+        tipo="warning"
+        labelOk="Sí, desactivar"
+      />
       {toast && <Toast mensaje={toast.mensaje} tipo={toast.tipo} onClose={cerrar} />}
     </div>
   )
