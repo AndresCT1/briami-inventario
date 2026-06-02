@@ -72,6 +72,7 @@ class Usuario(AbstractBaseUser):
 class Categoria(models.Model):
     nombre      = models.CharField(max_length=100, unique=True)
     descripcion = models.TextField(blank=True)
+    prefijo     = models.CharField(max_length=5, unique=True, blank=True)
 
     class Meta:
         db_table = "categoria"
@@ -81,6 +82,23 @@ class Categoria(models.Model):
 
     def __str__(self):
         return self.nombre
+
+    def save(self, *args, **kwargs):
+        if not self.prefijo:
+            self.prefijo = self._generar_prefijo_unico()
+        super().save(*args, **kwargs)
+
+    def _generar_prefijo_unico(self):
+        import unicodedata, re
+        nfkd    = unicodedata.normalize('NFKD', self.nombre)
+        letras  = re.sub(r'[^A-Z]', '', nfkd.encode('ASCII', 'ignore').decode().upper())
+        base    = (letras[:3] or 'CAT').ljust(3, 'X')
+        cand    = base
+        i       = 1
+        while Categoria.objects.filter(prefijo=cand).exclude(pk=self.pk).exists():
+            cand = base[:2] + str(i)
+            i   += 1
+        return cand
 
 
 # ─────────────────────────────────────────────

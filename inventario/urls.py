@@ -15,6 +15,9 @@ from .views import (
     ExportarStockExcelView,
     ExportarKardexPDFView,
     ExportarKardexExcelView,
+    ExportarMovimientosPDFView,
+    ExportarMovimientosExcelView,
+    ExportarDashboardPDFView,
 )
 
 router = DefaultRouter()
@@ -40,6 +43,9 @@ urlpatterns = [
     # Exportaciones
     path('reportes/stock/pdf/',                  ExportarStockPDFView.as_view(),   name='stock_pdf'),
     path('reportes/stock/excel/',                ExportarStockExcelView.as_view(), name='stock_excel'),
-    path('reportes/kardex/<int:pk>/pdf/',        ExportarKardexPDFView.as_view(),  name='kardex_pdf'),
-    path('reportes/kardex/<int:pk>/excel/',      ExportarKardexExcelView.as_view(),name='kardex_excel'),
+    path('reportes/kardex/<int:pk>/pdf/',        ExportarKardexPDFView.as_view(),       name='kardex_pdf'),
+    path('reportes/kardex/<int:pk>/excel/',      ExportarKardexExcelView.as_view(),      name='kardex_excel'),
+    path('reportes/movimientos/pdf/',            ExportarMovimientosPDFView.as_view(),   name='movimientos_pdf'),
+    path('reportes/movimientos/excel/',          ExportarMovimientosExcelView.as_view(), name='movimientos_excel'),
+    path('reportes/dashboard/pdf/',              ExportarDashboardPDFView.as_view(),     name='dashboard_pdf'),
 ]

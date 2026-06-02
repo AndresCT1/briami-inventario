@@ -54,7 +54,7 @@ class CategoriaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = Categoria
-        fields = ['id', 'nombre', 'descripcion', 'total_productos']
+        fields = ['id', 'nombre', 'descripcion', 'prefijo', 'total_productos']
 
     def get_total_productos(self, obj):
         return obj.productos.filter(activo=True).count()
@@ -100,7 +100,7 @@ class ProductoListSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Producto
         fields = [
-            'id', 'codigo', 'nombre', 'categoria_nombre',
+            'id', 'codigo', 'nombre', 'categoria', 'categoria_nombre',
             'unidad_medida', 'stock_actual', 'stock_minimo',
             'costo_promedio', 'bajo_minimo', 'activo'
         ]
@@ -165,11 +165,12 @@ class MovimientoInventarioSerializer(serializers.ModelSerializer):
 
 class MovimientoInventarioCreateSerializer(serializers.ModelSerializer):
     """Para crear un movimiento con sus detalles en una sola petición."""
-    detalles = DetalleMovimientoCreateSerializer(many=True)
+    detalles         = DetalleMovimientoCreateSerializer(many=True)
+    numero_documento = serializers.CharField(read_only=True)
 
     class Meta:
         model  = MovimientoInventario
-        fields = ['tipo', 'fecha', 'numero_documento', 'observaciones', 'detalles']
+        fields = ['tipo', 'fecha', 'observaciones', 'detalles', 'numero_documento']
 
     def validate_detalles(self, value):
         if not value:
@@ -204,21 +205,19 @@ class MovimientoInventarioCreateSerializer(serializers.ModelSerializer):
         detalles_data = validated_data.pop('detalles')
         usuario       = self.context['request'].user
 
-        # Auto-generar numero_documento si no se proporcionó
-        if not validated_data.get('numero_documento'):
-            tipo     = validated_data.get('tipo', 'MOV')
-            prefijos = {'ENTRADA': 'ENT', 'SALIDA': 'SAL', 'AJUSTE': 'AJU'}
-            prefijo  = prefijos.get(tipo, 'MOV')
-            hoy      = timezone.now().date()
-            count    = MovimientoInventario.objects.filter(
-                tipo=tipo, created_at__date=hoy
-            ).count() + 1
-            validated_data['numero_documento'] = f"{prefijo}-{hoy.strftime('%Y%m%d')}-{count:03d}"
-
         with transaction.atomic():
             movimiento = MovimientoInventario.objects.create(
                 usuario=usuario, **validated_data
             )
+            # Número correlativo por tipo, siempre automático
+            prefijos = {'ENTRADA': 'ENT', 'SALIDA': 'SAL', 'AJUSTE': 'AJU'}
+            prefijo  = prefijos.get(movimiento.tipo, 'MOV')
+            correlativo = MovimientoInventario.objects.filter(
+                tipo=movimiento.tipo
+            ).count()  # incluye el actual ya creado
+            movimiento.numero_documento = f"{prefijo}-{correlativo:04d}"
+            movimiento.save(update_fields=['numero_documento'])
+
             for detalle_data in detalles_data:
                 DetalleMovimiento.objects.create(
                     movimiento           = movimiento,
