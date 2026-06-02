@@ -387,6 +387,22 @@ class MovimientoInventarioViewSet(viewsets.ModelViewSet):
             qs = qs.filter(fecha__lte=ff)
         return qs
 
+    def perform_create(self, serializer):
+        movimiento = serializer.save()
+        from .models import AuditLog
+        productos = ', '.join(d.producto.nombre for d in movimiento.detalles.all())
+        AuditLog.objects.create(
+            usuario     = self.request.user,
+            accion      = 'MOVIMIENTO',
+            descripcion = f'{movimiento.get_tipo_display()} {movimiento.numero_documento}: {productos}',
+            ip_address  = _get_ip(self.request),
+            extra       = {
+                'tipo':             movimiento.tipo,
+                'numero_documento': movimiento.numero_documento,
+                'fecha':            str(movimiento.fecha),
+            }
+        )
+
     def update(self, request, *args, **kwargs):
         return Response(
             {'error': 'Los movimientos de inventario no pueden editarse una vez registrados.'},
@@ -417,6 +433,14 @@ class MovimientoInventarioViewSet(viewsets.ModelViewSet):
             'total_ajustes':  qs.filter(tipo='AJUSTE').count(),
             'total':          qs.count(),
         })
+
+
+# ─────────────────────────────────────────────
+# HELPER: IP del cliente
+# ─────────────────────────────────────────────
+def _get_ip(request):
+    xff = request.META.get('HTTP_X_FORWARDED_FOR')
+    return xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
 
 
 # ─────────────────────────────────────────────
@@ -1488,4 +1512,123 @@ class ExportarDashboardPDFView(APIView):
         elementos.append(t_mov)
 
         doc.build(elementos, onFirstPage=footer_fn, onLaterPages=footer_fn)
+        return response
+
+
+# ─────────────────────────────────────────────
+# HEALTH CHECK — público, sin autenticación
+# ─────────────────────────────────────────────
+class HealthCheckView(APIView):
+    permission_classes     = []
+    authentication_classes = []
+
+    def get(self, request):
+        from django.db import connection
+        from django.conf import settings as djs
+        checks = {}
+        try:
+            with connection.cursor() as cur:
+                cur.execute('SELECT 1')
+            checks['database'] = 'ok'
+        except Exception as e:
+            checks['database'] = f'error: {e}'
+        checks['app']       = 'ok'
+        checks['timestamp'] = timezone.now().isoformat()
+        checks['debug']     = djs.DEBUG
+        checks['version']   = '1.0.0'
+        ok = all(v == 'ok' for k, v in checks.items()
+                 if k not in ('timestamp', 'debug', 'version'))
+        return Response(checks, status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+# ─────────────────────────────────────────────
+# AUDITORÍA — listado y exportación PDF (solo ADMIN)
+# ─────────────────────────────────────────────
+class AuditLogListView(APIView):
+    permission_classes = [EsAdmin]
+
+    def get(self, request):
+        from .models import AuditLog
+        fi = request.query_params.get('fecha_inicio')
+        ff = request.query_params.get('fecha_fin')
+        qs = AuditLog.objects.select_related('usuario').order_by('-timestamp')
+        if fi: qs = qs.filter(timestamp__date__gte=fi)
+        if ff: qs = qs.filter(timestamp__date__lte=ff)
+        data = [
+            {
+                'id':          a.id,
+                'timestamp':   a.timestamp.strftime('%d/%m/%Y %H:%M:%S'),
+                'usuario':     a.usuario.nombre_completo if a.usuario else '—',
+                'accion':      a.get_accion_display(),
+                'descripcion': a.descripcion,
+                'ip_address':  a.ip_address or '—',
+            }
+            for a in qs[:500]
+        ]
+        return Response({'total': qs.count(), 'logs': data})
+
+
+class ExportarAuditLogPDFView(APIView):
+    permission_classes = [EsAdmin]
+
+    def get(self, request):
+        from .models import AuditLog
+        fi      = request.query_params.get('fecha_inicio')
+        ff      = request.query_params.get('fecha_fin')
+        usuario = request.user.nombre_completo
+
+        qs = AuditLog.objects.select_related('usuario').order_by('-timestamp')
+        if fi: qs = qs.filter(timestamp__date__gte=fi)
+        if ff: qs = qs.filter(timestamp__date__lte=ff)
+        logs = list(qs[:1000])
+
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = 'attachment; filename="auditoria.pdf"'
+        doc = SimpleDocTemplate(
+            response, pagesize=landscape(A4),
+            leftMargin=1.5*cm, rightMargin=1.5*cm,
+            topMargin=1.5*cm, bottomMargin=1.8*cm
+        )
+        footer_fn2 = lambda c, d: _footer_pdf(c, d, usuario)
+        rango = f'{fi or "inicio"} al {ff or "hoy"}' if (fi or ff) else 'Historial completo'
+
+        elementos = []
+        elementos += _encabezado_pdf('LOG DE AUDITORIA DE SEGURIDAD', f'{rango}  |  {len(logs)} registros')
+        elementos += _kpi_strip([
+            ('TOTAL REGISTROS', str(len(logs)),                                          '#1A2E4A'),
+            ('MOVIMIENTOS',     str(sum(1 for l in logs if l.accion == 'MOVIMIENTO')),   '#059669'),
+            ('LOGINS',          str(sum(1 for l in logs if l.accion == 'LOGIN')),        '#2E75B6'),
+            ('OTROS',           str(sum(1 for l in logs if l.accion not in ('MOVIMIENTO','LOGIN'))), '#D97706'),
+        ])
+
+        p7  = ParagraphStyle('p7',  fontSize=7,   fontName='Helvetica')
+        p7c = ParagraphStyle('p7c', fontSize=7,   fontName='Helvetica', alignment=TA_CENTER)
+        p7g = ParagraphStyle('p7g', fontSize=6.5, fontName='Helvetica', textColor=DGRAY)
+        accion_bg = {
+            'MOVIMIENTO': colors.HexColor('#F0FDF4'),
+            'LOGIN':      colors.HexColor('#EFF6FF'),
+            'LOGOUT':     colors.HexColor('#F5F3FF'),
+            'PRODUCTO':   colors.HexColor('#FFFBEB'),
+            'USUARIO':    colors.HexColor('#FEF2F2'),
+        }
+
+        cabecera = [['Fecha / Hora', 'Usuario', 'Accion', 'Descripcion', 'IP']]
+        filas, cmd = [], []
+        for i, log in enumerate(logs):
+            cmd.append(('BACKGROUND', (0, i + 1), (-1, i + 1), accion_bg.get(log.accion, colors.white)))
+            filas.append([
+                Paragraph(log.timestamp.strftime('%d/%m/%Y\n%H:%M:%S'), p7c),
+                Paragraph(log.usuario.nombre_completo if log.usuario else '—', p7),
+                Paragraph(log.get_accion_display(), p7c),
+                Paragraph(log.descripcion[:120] + ('...' if len(log.descripcion) > 120 else ''), p7),
+                Paragraph(log.ip_address or '—', p7g),
+            ])
+
+        tabla = Table(cabecera + filas, colWidths=[2.8*cm, 4.2*cm, 2.8*cm, 12*cm, 2.6*cm], repeatRows=1)
+        estilo = _estilo_tabla_base()
+        for c in cmd:
+            estilo.add(*c)
+        tabla.setStyle(estilo)
+        elementos.append(tabla)
+        doc.build(elementos, onFirstPage=footer_fn2, onLaterPages=footer_fn2)
         return response

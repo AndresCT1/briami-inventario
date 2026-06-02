@@ -257,3 +257,35 @@ class DetalleMovimiento(models.Model):
     def valorizacion(self):
         """Valorización del movimiento: cantidad × precio unitario."""
         return round(self.cantidad * self.precio_unitario, 2)
+
+
+# ─────────────────────────────────────────────
+# LOG DE AUDITORÍA
+# ─────────────────────────────────────────────
+class AuditLog(models.Model):
+    ACCION_CHOICES = [
+        ('LOGIN',       'Inicio de sesión'),
+        ('LOGOUT',      'Cierre de sesión'),
+        ('MOVIMIENTO',  'Movimiento de inventario'),
+        ('PRODUCTO',    'Cambio en producto'),
+        ('USUARIO',     'Cambio en usuario'),
+    ]
+
+    usuario     = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='auditlogs'
+    )
+    accion      = models.CharField(max_length=20, choices=ACCION_CHOICES)
+    descripcion = models.TextField()
+    ip_address  = models.GenericIPAddressField(null=True, blank=True)
+    timestamp   = models.DateTimeField(auto_now_add=True)
+    extra       = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table            = 'audit_log'
+        ordering            = ['-timestamp']
+        verbose_name        = 'Log de Auditoría'
+        verbose_name_plural = 'Logs de Auditoría'
+
+    def __str__(self):
+        return f'[{self.timestamp:%d/%m/%Y %H:%M}] {self.usuario} — {self.get_accion_display()}'

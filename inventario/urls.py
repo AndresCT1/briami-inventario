@@ -18,6 +18,9 @@ from .views import (
     ExportarMovimientosPDFView,
     ExportarMovimientosExcelView,
     ExportarDashboardPDFView,
+    HealthCheckView,
+    AuditLogListView,
+    ExportarAuditLogPDFView,
 )
 
 router = DefaultRouter()
@@ -48,4 +51,7 @@ urlpatterns = [
     path('reportes/movimientos/pdf/',            ExportarMovimientosPDFView.as_view(),   name='movimientos_pdf'),
     path('reportes/movimientos/excel/',          ExportarMovimientosExcelView.as_view(), name='movimientos_excel'),
     path('reportes/dashboard/pdf/',              ExportarDashboardPDFView.as_view(),     name='dashboard_pdf'),
+    path('health/',                              HealthCheckView.as_view(),              name='health'),
+    path('auditoria/',                           AuditLogListView.as_view(),             name='audit_list'),
+    path('auditoria/pdf/',                       ExportarAuditLogPDFView.as_view(),      name='audit_pdf'),
 ]
