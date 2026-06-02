@@ -10,7 +10,13 @@ export default function Categorias() {
   const [editando, setEditando] = useState(null)
   const [nombre, setNombre] = useState('')
   const [descripcion, setDescripcion] = useState('')
+  const [prefijo, setPrefijo] = useState('')
   const [error, setError] = useState('')
+
+  const generarPrefijo = (texto) => {
+    const limpio = texto.normalize('NFD').replace(/[̀-ͯ]/g, '')
+    return limpio.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 3).padEnd(3, 'X')
+  }
   const { toast, mostrar, cerrar } = useToast()
 
   const cargar = () => {
@@ -26,6 +32,7 @@ export default function Categorias() {
     setEditando(null)
     setNombre('')
     setDescripcion('')
+    setPrefijo('')
     setError('')
     setModal(true)
   }
@@ -34,8 +41,14 @@ export default function Categorias() {
     setEditando(cat)
     setNombre(cat.nombre)
     setDescripcion(cat.descripcion || '')
+    setPrefijo(cat.prefijo || '')
     setError('')
     setModal(true)
+  }
+
+  const handleNombreChange = (val) => {
+    setNombre(val)
+    if (!editando) setPrefijo(generarPrefijo(val))
   }
 
   const guardar = async () => {
@@ -44,11 +57,16 @@ export default function Categorias() {
       setError('El nombre es obligatorio.')
       return
     }
+    if (!prefijo.trim() || prefijo.length < 2) {
+      setError('El prefijo debe tener al menos 2 caracteres.')
+      return
+    }
+    const prefijoFinal = prefijo.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)
     try {
       if (editando) {
-        await api.put(`/categorias/${editando.id}/`, { nombre, descripcion })
+        await api.put(`/categorias/${editando.id}/`, { nombre, descripcion, prefijo: prefijoFinal })
       } else {
-        await api.post('/categorias/', { nombre, descripcion })
+        await api.post('/categorias/', { nombre, descripcion, prefijo: prefijoFinal })
       }
       setModal(false)
       cargar()
@@ -94,6 +112,7 @@ export default function Categorias() {
             <thead className="bg-[#1A2E4A] text-white">
               <tr>
                 <th className="text-left px-4 py-3 font-semibold">Nombre</th>
+                <th className="text-center px-4 py-3 font-semibold">Prefijo</th>
                 <th className="text-left px-4 py-3 font-semibold">Descripción</th>
                 <th className="text-center px-4 py-3 font-semibold">Productos</th>
                 <th className="text-center px-4 py-3 font-semibold">Acciones</th>
@@ -103,6 +122,11 @@ export default function Categorias() {
               {categorias.map((c, i) => (
                 <tr key={c.id} className={i % 2 === 0 ? 'bg-gray-50' : 'bg-white'}>
                   <td className="px-4 py-3 font-medium text-[#1A2E4A]">{c.nombre}</td>
+                  <td className="px-4 py-3 text-center">
+                    <span className="inline-block bg-[#EBF3FB] text-[#1A2E4A] text-xs font-black px-2.5 py-1 rounded-md tracking-widest">
+                      {c.prefijo}
+                    </span>
+                  </td>
                   <td className="px-4 py-3 text-gray-600">{c.descripcion || '—'}</td>
                   <td className="px-4 py-3 text-center">{c.total_productos}</td>
                   <td className="px-4 py-3 text-center space-x-2">
@@ -140,10 +164,30 @@ export default function Categorias() {
                 <input
                   type="text"
                   value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
+                  onChange={(e) => handleNombreChange(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
-                  placeholder="Ej: Cemento"
+                  placeholder="Ej: Cemento y Cal"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Prefijo para códigos
+                  <span className="text-gray-400 font-normal ml-1">(2–5 letras, se auto-genera)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={prefijo}
+                    onChange={(e) => setPrefijo(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))}
+                    maxLength={5}
+                    className="w-28 border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold tracking-widest text-center focus:outline-none focus:ring-2 focus:ring-[#1A2E4A] uppercase"
+                    placeholder="CEM"
+                  />
+                  <span className="text-xs text-gray-400">
+                    Los productos de esta categoría serán: <strong className="text-[#1A2E4A]">{prefijo || '???'}-001</strong>, <strong className="text-[#1A2E4A]">{prefijo || '???'}-002</strong>...
+                  </span>
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Descripción</label>

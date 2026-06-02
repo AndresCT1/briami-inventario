@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import api from '../api/axios'
 import { useAuth } from '../context/AuthContext'
 import Toast from '../components/Toast'
@@ -28,6 +28,9 @@ export default function Productos() {
   const [productos, setProductos] = useState([])
   const [categorias, setCategorias] = useState([])
   const [busqueda, setBusqueda] = useState('')
+  const [filtroCategoria, setFiltroCategoria] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('')
+  const [ordenarPor, setOrdenarPor] = useState('nombre')
   const [cargando, setCargando] = useState(true)
   const [modal, setModal] = useState(false)
   const [editando, setEditando] = useState(null)
@@ -39,11 +42,12 @@ export default function Productos() {
     codigo: '', nombre: '', categoria: '',
     unidad_medida: 'UND', stock_minimo: ''
   })
+  const [cargandoCodigo, setCargandoCodigo] = useState(false)
 
   const cargar = () => {
     setCargando(true)
-    api.get('/productos/')
-      .then(res => setProductos(res.data))
+    api.get('/productos/?page_size=200')
+      .then(res => setProductos(res.data.results ?? res.data))
       .finally(() => setCargando(false))
   }
 
@@ -52,13 +56,28 @@ export default function Productos() {
     api.get('/categorias/').then(res => setCategorias(res.data))
   }, [])
 
-  const filtrados = productos.filter(p =>
-    p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-    p.codigo.toLowerCase().includes(busqueda.toLowerCase())
-  )
+  const filtrados = useMemo(() => {
+    let lista = productos.filter(p => {
+      const q = busqueda.toLowerCase()
+      const matchTexto    = !busqueda || p.nombre.toLowerCase().includes(q) || p.codigo.toLowerCase().includes(q)
+      const matchCategoria = !filtroCategoria || String(p.categoria) === filtroCategoria
+      const matchEstado   = !filtroEstado ||
+        (filtroEstado === 'bajo_minimo' ? p.bajo_minimo : !p.bajo_minimo)
+      return matchTexto && matchCategoria && matchEstado
+    })
+    const desc  = ordenarPor.startsWith('-')
+    const campo = desc ? ordenarPor.slice(1) : ordenarPor
+    lista.sort((a, b) => {
+      const va = a[campo], vb = b[campo]
+      const cmp = typeof va === 'string' ? va.localeCompare(vb, 'es') : Number(va) - Number(vb)
+      return desc ? -cmp : cmp
+    })
+    return lista
+  }, [productos, busqueda, filtroCategoria, filtroEstado, ordenarPor])
 
-  useEffect(() => { setPagina(1) }, [busqueda])
+  useEffect(() => { setPagina(1) }, [busqueda, filtroCategoria, filtroEstado, ordenarPor])
 
+  const hayFiltros = busqueda || filtroCategoria || filtroEstado || ordenarPor !== 'nombre'
   const totalPaginas = Math.ceil(filtrados.length / porPagina)
   const productosPaginados = filtrados.slice((pagina - 1) * porPagina, pagina * porPagina)
 
@@ -83,6 +102,20 @@ export default function Productos() {
   }
 
   const cambiar = (campo, valor) => setForm({ ...form, [campo]: valor })
+
+  const cambiarCategoria = async (categoriaId) => {
+    setForm(f => ({ ...f, categoria: categoriaId, codigo: '' }))
+    if (!categoriaId || editando) return
+    setCargandoCodigo(true)
+    try {
+      const res = await api.get(`/productos/siguiente-codigo/?categoria_id=${categoriaId}`)
+      setForm(f => ({ ...f, codigo: res.data.codigo }))
+    } catch {
+      // Si falla, el usuario escribe el código manualmente
+    } finally {
+      setCargandoCodigo(false)
+    }
+  }
 
   const guardar = async () => {
     setError('')
@@ -141,15 +174,80 @@ export default function Productos() {
         )}
       </div>
 
-      {/* Buscador */}
-      <div className="mb-4">
-        <input
-          type="text"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por nombre o código..."
-          className="w-full sm:w-80 border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
-        />
+      {/* Filtros y ordenamiento */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+        <div className="flex flex-wrap gap-3 items-end">
+          {/* Búsqueda */}
+          <div className="flex-1 min-w-[180px]">
+            <label className="block text-xs font-medium text-gray-500 mb-1">Buscar</label>
+            <input type="text" value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Nombre o código..."
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+            />
+          </div>
+
+          {/* Categoría */}
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Categoría</label>
+            <select value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]">
+              <option value="">Todas</option>
+              {categorias.map(c => (
+                <option key={c.id} value={c.id}>[{c.prefijo}] {c.nombre}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Estado */}
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Estado</label>
+            <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]">
+              <option value="">Todos</option>
+              <option value="ok">Stock OK</option>
+              <option value="bajo_minimo">Bajo mínimo</option>
+            </select>
+          </div>
+
+          {/* Ordenar */}
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Ordenar por</label>
+            <select value={ordenarPor} onChange={(e) => setOrdenarPor(e.target.value)}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]">
+              <option value="nombre">Nombre A→Z</option>
+              <option value="-nombre">Nombre Z→A</option>
+              <option value="codigo">Código A→Z</option>
+              <option value="-codigo">Código Z→A</option>
+              <option value="-stock_actual">Mayor stock</option>
+              <option value="stock_actual">Menor stock</option>
+              <option value="-costo_promedio">Mayor costo</option>
+              <option value="costo_promedio">Menor costo</option>
+            </select>
+          </div>
+
+          {/* Limpiar */}
+          {hayFiltros && (
+            <button
+              onClick={() => { setBusqueda(''); setFiltroCategoria(''); setFiltroEstado(''); setOrdenarPor('nombre') }}
+              className="text-sm text-gray-500 hover:text-red-600 font-medium px-3 py-2 rounded-lg hover:bg-red-50 transition-colors"
+            >
+              ✕ Limpiar
+            </button>
+          )}
+        </div>
+
+        {/* Resumen de resultados */}
+        <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+          <p className="text-xs text-gray-400">
+            Mostrando <strong className="text-gray-700">{filtrados.length}</strong> de {productos.length} productos
+          </p>
+          {filtroEstado === 'bajo_minimo' && filtrados.length > 0 && (
+            <span className="text-xs bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">
+              {filtrados.length} requieren reposición
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Tabla */}
@@ -233,12 +331,6 @@ export default function Productos() {
         />
       </div>
 
-      {/* Resumen */}
-      {!cargando && (
-        <p className="text-gray-400 text-xs mt-3">
-          Mostrando {filtrados.length} de {productos.length} productos
-        </p>
-      )}
 
       {/* Modal */}
       {modal && (
@@ -254,72 +346,109 @@ export default function Productos() {
             )}
 
             <div className="space-y-3 mt-3">
+
+              {/* 1. Categoría — primero porque genera el código */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Categoría <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={form.categoria}
+                  onChange={(e) => cambiarCategoria(e.target.value)}
+                  disabled={!!editando}
+                  autoFocus
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A] disabled:bg-gray-50 disabled:text-gray-500"
+                >
+                  <option value="">— Selecciona una categoría —</option>
+                  {categorias.map(c => (
+                    <option key={c.id} value={c.id}>
+                      [{c.prefijo}] {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. Código — se completa solo al elegir categoría */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Código</label>
-                <input
-                  type="text"
-                  value={form.codigo}
-                  onChange={(e) => cambiar('codigo', e.target.value)}
-                  disabled={!!editando}
-                  placeholder="Ej: CEM-002"
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A] disabled:bg-gray-100 disabled:text-gray-400"
-                />
-                {editando && (
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={cargandoCodigo ? '' : form.codigo}
+                    onChange={(e) => !editando && cambiar('codigo', e.target.value.toUpperCase())}
+                    disabled={!!editando || cargandoCodigo || !form.categoria}
+                    placeholder={
+                      cargandoCodigo      ? 'Generando...' :
+                      !form.categoria     ? 'Elige la categoría primero' :
+                      'Código generado automáticamente'
+                    }
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-16 text-sm font-mono tracking-wide focus:outline-none focus:ring-2 focus:ring-[#1A2E4A] disabled:bg-gray-50 disabled:text-gray-400"
+                  />
+                  {cargandoCodigo && (
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 animate-pulse">
+                      ...
+                    </span>
+                  )}
+                  {!editando && !cargandoCodigo && form.codigo && (
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs bg-green-100 text-green-700 font-semibold px-2 py-0.5 rounded-full">
+                      auto
+                    </span>
+                  )}
+                </div>
+                {editando ? (
                   <p className="text-xs text-gray-400 mt-1">El código no se puede cambiar.</p>
+                ) : (
+                  form.codigo && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Puedes editarlo si necesitas un código distinto.
+                    </p>
+                  )
                 )}
               </div>
 
+              {/* 3. Nombre */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Nombre <span className="text-red-500">*</span>
+                </label>
                 <input
                   type="text"
                   value={form.nombre}
                   onChange={(e) => cambiar('nombre', e.target.value)}
-                  placeholder="Ej: Cemento Yura 42.5kg"
+                  placeholder="Ej: Cemento Yura 42.5 kg"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Categoría</label>
-                <select
-                  value={form.categoria}
-                  onChange={(e) => cambiar('categoria', e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
-                >
-                  <option value="">Selecciona una categoría</option>
-                  {categorias.map(c => (
-                    <option key={c.id} value={c.id}>{c.nombre}</option>
-                  ))}
-                </select>
+              {/* 4. Unidad + Stock mínimo en fila */}
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Unidad de medida</label>
+                  <select
+                    value={form.unidad_medida}
+                    onChange={(e) => cambiar('unidad_medida', e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+                  >
+                    {UNIDADES.map(u => (
+                      <option key={u.value} value={u.value}>{u.label} ({u.value})</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="w-36">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Stock mínimo</label>
+                  <input
+                    type="number"
+                    value={form.stock_minimo}
+                    onChange={(e) => cambiar('stock_minimo', e.target.value)}
+                    placeholder="0"
+                    min="0"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+                  />
+                </div>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Unidad de medida</label>
-                <select
-                  value={form.unidad_medida}
-                  onChange={(e) => cambiar('unidad_medida', e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
-                >
-                  {UNIDADES.map(u => (
-                    <option key={u.value} value={u.value}>{u.label} ({u.value})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Stock mínimo</label>
-                <input
-                  type="number"
-                  value={form.stock_minimo}
-                  onChange={(e) => cambiar('stock_minimo', e.target.value)}
-                  placeholder="0"
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
-                />
-                <p className="text-xs text-gray-400 mt-1">
-                  El sistema alertará cuando el stock llegue a este nivel.
-                </p>
-              </div>
+              <p className="text-xs text-gray-400 -mt-1">
+                El sistema alertará cuando el stock llegue al mínimo.
+              </p>
 
               {error && (
                 <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2 rounded-lg">

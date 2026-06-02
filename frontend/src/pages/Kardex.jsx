@@ -10,7 +10,7 @@ export default function Kardex() {
   const [filtroHasta, setFiltroHasta] = useState('')
 
   useEffect(() => {
-    api.get('/productos/').then(res => setProductos(res.data))
+    api.get('/productos/?page_size=200').then(res => setProductos(res.data.results ?? res.data))
   }, [])
 
   const consultar = (id = productoId, desde = filtroDesde, hasta = filtroHasta) => {

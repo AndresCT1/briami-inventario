@@ -1,1 +1,39 @@
 @import "tailwindcss";
+
+/* Valores por defecto del tema (Añil) — se sobreescriben por JS */
+:root {
+  --t-primary:         #1A2E4A;
+  --t-primary-hover:   #2E75B6;
+  --t-secondary:       #2E75B6;
+  --t-secondary-rgb:   46,117,182;
+  --t-accent-light:    #EBF3FB;
+  --t-sidebar-border:  #2E75B6;
+  --t-text-on-primary: #ffffff;
+}
+
+/* Clases utilitarias reutilizables del tema */
+.t-bg-primary        { background-color: var(--t-primary); }
+.t-bg-secondary      { background-color: var(--t-secondary); }
+.t-bg-accent-light   { background-color: var(--t-accent-light); }
+.t-text-primary      { color: var(--t-primary); }
+.t-text-secondary    { color: var(--t-secondary); }
+.t-border-primary    { border-color: var(--t-primary); }
+.t-border-secondary  { border-color: var(--t-sidebar-border); }
+
+.t-btn-primary {
+  background-color: var(--t-primary);
+  color: var(--t-text-on-primary);
+  transition: background-color 0.15s;
+}
+.t-btn-primary:hover  { background-color: var(--t-primary-hover); }
+
+.t-btn-secondary {
+  background-color: var(--t-secondary);
+  color: var(--t-text-on-primary);
+  transition: background-color 0.15s;
+}
+
+.t-ring:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(var(--t-secondary-rgb), 0.5);
+}

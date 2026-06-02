@@ -1,16 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import api from '../api/axios'
 import Toast from '../components/Toast'
 import { useToast } from '../utils/useToast'
 
 export default function Proveedores() {
   const [proveedores, setProveedores] = useState([])
-  const [cargando, setCargando] = useState(true)
-  const [modal, setModal] = useState(false)
-  const [editando, setEditando] = useState(null)
-  const [form, setForm] = useState({ nombre: '', ruc: '', telefono: '', correo: '', direccion: '' })
-  const [error, setError] = useState('')
-  const { toast, mostrar, cerrar } = useToast()
+  const [cargando, setCargando]       = useState(true)
+  const [modal, setModal]             = useState(false)
+  const [editando, setEditando]       = useState(null)
+  const [form, setForm]               = useState({ nombre: '', ruc: '', telefono: '', correo: '', direccion: '' })
+  const [error, setError]             = useState('')
+  const [busqueda, setBusqueda]       = useState('')
+  const [orden, setOrden]             = useState('nombre')
+  const { toast, mostrar, cerrar }    = useToast()
+
+  const filtrados = useMemo(() => {
+    const q = busqueda.toLowerCase()
+    let lista = proveedores.filter(p =>
+      !busqueda ||
+      p.nombre.toLowerCase().includes(q) ||
+      (p.ruc     || '').includes(q)      ||
+      (p.correo  || '').toLowerCase().includes(q)
+    )
+    const desc  = orden.startsWith('-')
+    const campo = desc ? orden.slice(1) : orden
+    lista.sort((a, b) => {
+      const va = (a[campo] || '').toLowerCase()
+      const vb = (b[campo] || '').toLowerCase()
+      return desc ? vb.localeCompare(va, 'es') : va.localeCompare(vb, 'es')
+    })
+    return lista
+  }, [proveedores, busqueda, orden])
 
   const cargar = () => {
     setCargando(true)
@@ -90,44 +110,104 @@ export default function Proveedores() {
         </button>
       </div>
 
+      {/* Barra de búsqueda y orden */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4">
+        <div className="flex flex-wrap gap-3 items-end">
+          <div className="flex-1 min-w-[200px]">
+            <label className="block text-xs font-medium text-gray-500 mb-1">Buscar</label>
+            <input
+              type="text"
+              value={busqueda}
+              onChange={e => setBusqueda(e.target.value)}
+              placeholder="Nombre, RUC o correo..."
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Ordenar por</label>
+            <select
+              value={orden}
+              onChange={e => setOrden(e.target.value)}
+              className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A2E4A]"
+            >
+              <option value="nombre">Nombre A→Z</option>
+              <option value="-nombre">Nombre Z→A</option>
+              <option value="ruc">RUC A→Z</option>
+              <option value="-ruc">RUC Z→A</option>
+            </select>
+          </div>
+          {busqueda && (
+            <button
+              onClick={() => setBusqueda('')}
+              className="text-sm text-gray-500 hover:text-red-600 font-medium px-3 py-2 rounded-lg hover:bg-red-50 transition-colors"
+            >
+              ✕ Limpiar
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-gray-400 mt-3 pt-3 border-t border-gray-100">
+          <strong className="text-gray-700">{filtrados.length}</strong> de {proveedores.length} proveedores
+        </p>
+      </div>
+
       {/* Tabla */}
-      <div className="bg-white rounded-xl shadow overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {cargando ? (
           <div className="text-center py-16 text-gray-400">Cargando...</div>
         ) : (
           <table className="w-full text-sm">
-            <thead className="bg-[#1A2E4A] text-white">
+            <thead style={{ backgroundColor: 'var(--t-primary)' }} className="text-white">
               <tr>
-                <th className="text-left px-4 py-3 font-semibold">Nombre</th>
-                <th className="text-left px-4 py-3 font-semibold">RUC</th>
+                <th
+                  onClick={() => setOrden(orden === 'nombre' ? '-nombre' : 'nombre')}
+                  className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none"
+                >
+                  Nombre {orden === 'nombre' ? '↑' : orden === '-nombre' ? '↓' : '↕'}
+                </th>
+                <th
+                  onClick={() => setOrden(orden === 'ruc' ? '-ruc' : 'ruc')}
+                  className="text-left px-4 py-3 font-semibold cursor-pointer hover:opacity-80 select-none"
+                >
+                  RUC {orden === 'ruc' ? '↑' : orden === '-ruc' ? '↓' : '↕'}
+                </th>
                 <th className="text-left px-4 py-3 font-semibold">Teléfono</th>
                 <th className="text-left px-4 py-3 font-semibold">Correo</th>
+                <th className="text-left px-4 py-3 font-semibold">Dirección</th>
                 <th className="text-center px-4 py-3 font-semibold">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {proveedores.map((p, i) => (
-                <tr key={p.id} className={i % 2 === 0 ? 'bg-gray-50' : 'bg-white'}>
-                  <td className="px-4 py-3 font-medium text-[#1A2E4A]">{p.nombre}</td>
-                  <td className="px-4 py-3 text-gray-600">{p.ruc || '—'}</td>
-                  <td className="px-4 py-3 text-gray-600">{p.telefono || '—'}</td>
-                  <td className="px-4 py-3 text-gray-600">{p.correo || '—'}</td>
-                  <td className="px-4 py-3 text-center space-x-2">
-                    <button
-                      onClick={() => abrirEditar(p)}
-                      className="text-[#2E75B6] hover:underline text-xs font-semibold"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      onClick={() => eliminar(p)}
-                      className="text-red-600 hover:underline text-xs font-semibold"
-                    >
-                      Eliminar
-                    </button>
+              {filtrados.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="text-center py-12 text-gray-400">
+                    {busqueda ? `Sin resultados para "${busqueda}".` : 'No hay proveedores registrados.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filtrados.map((p, i) => (
+                  <tr key={p.id} className={`border-b border-gray-50 ${i % 2 === 0 ? 'bg-gray-50' : 'bg-white'} hover:bg-blue-50 transition-colors`}>
+                    <td className="px-4 py-3 font-semibold t-text-primary">{p.nombre}</td>
+                    <td className="px-4 py-3 font-mono text-sm text-gray-600">{p.ruc || '—'}</td>
+                    <td className="px-4 py-3 text-gray-600">{p.telefono || '—'}</td>
+                    <td className="px-4 py-3 text-gray-600">{p.correo || '—'}</td>
+                    <td className="px-4 py-3 text-gray-500 text-xs">{p.direccion || '—'}</td>
+                    <td className="px-4 py-3 text-center space-x-3">
+                      <button
+                        onClick={() => abrirEditar(p)}
+                        className="t-text-secondary hover:underline text-xs font-semibold"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={() => eliminar(p)}
+                        className="text-red-600 hover:underline text-xs font-semibold"
+                      >
+                        Eliminar
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         )}

@@ -30,11 +30,12 @@ export default function Login() {
 
         {/* Logo / Título */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-[#1A2E4A] rounded-full mb-4">
-            <span className="text-white text-2xl font-bold">B</span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#1A2E4A]">Constructora Briami</h1>
-          <p className="text-gray-500 text-sm mt-1">Sistema de Inventario con Kardex</p>
+          <img
+            src="/logo_briami.jpg"
+            alt="Briami Constructora"
+            className="w-36 h-36 object-contain mx-auto mb-3 drop-shadow-sm"
+          />
+          <p className="text-gray-500 text-sm mt-1">Sistema de Inventario</p>
         </div>
 
         {/* Formulario */}
