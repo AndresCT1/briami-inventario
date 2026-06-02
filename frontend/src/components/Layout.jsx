@@ -4,11 +4,23 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import api from '../api/axios'
 
+function getTokenExp() {
+  try {
+    const token   = localStorage.getItem('access_token')
+    if (!token) return null
+    const payload = JSON.parse(atob(token.split('.')[1]))
+    return payload.exp ? payload.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+
 export default function Layout() {
   const { usuario, logout } = useAuth()
   const { temaId, setTemaId } = useTheme()
-  const [bajoMinimo, setBajoMinimo] = useState(0)
+  const [bajoMinimo, setBajoMinimo]           = useState(0)
   const [selectorAbierto, setSelectorAbierto] = useState(false)
+  const [sesionPorExpirar, setSesionPorExpirar] = useState(false)
   const esAdmin = usuario?.rol === 'ADMIN'
 
   useEffect(() => {
@@ -21,6 +33,32 @@ export default function Layout() {
     const intervalo = setInterval(cargarAlertas, 60000)
     return () => clearInterval(intervalo)
   }, [])
+
+  // Verificar expiración del token cada minuto
+  useEffect(() => {
+    const verificar = () => {
+      const exp = getTokenExp()
+      if (!exp) return
+      const restanteMs = exp - Date.now()
+      setSesionPorExpirar(restanteMs > 0 && restanteMs < 5 * 60 * 1000)
+    }
+    verificar()
+    const t = setInterval(verificar, 60000)
+    return () => clearInterval(t)
+  }, [])
+
+  const renovarSesion = async () => {
+    try {
+      const res = await api.post('/auth/refresh/', {
+        refresh: localStorage.getItem('refresh_token')
+      })
+      localStorage.setItem('access_token', res.data.access)
+      if (res.data.refresh) localStorage.setItem('refresh_token', res.data.refresh)
+      setSesionPorExpirar(false)
+    } catch {
+      logout()
+    }
+  }
 
   const menu = [
     { to: '/dashboard',   icon: '⬡',  label: 'Dashboard',   badge: null,                              soloAdmin: false },
@@ -161,6 +199,19 @@ export default function Layout() {
 
       {/* Contenido principal */}
       <main className="flex-1 overflow-y-auto">
+        {sesionPorExpirar && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between text-sm">
+            <span className="text-amber-700 font-medium">
+              ⚠ Tu sesión expira en menos de 5 minutos
+            </span>
+            <button
+              onClick={renovarSesion}
+              className="text-amber-700 hover:text-amber-900 font-semibold underline text-xs"
+            >
+              Renovar sesión
+            </button>
+          </div>
+        )}
         <Outlet />
       </main>
     </div>
