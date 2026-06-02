@@ -17,6 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from pathlib import Path
 
@@ -187,6 +188,26 @@ class PerfilView(APIView):
 # ─────────────────────────────────────────────
 # LOGOUT (invalida el refresh token en la blacklist)
 # ─────────────────────────────────────────────
+class LoginView(TokenObtainPairView):
+    """Extiende el login JWT para registrar en AuditLog."""
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        if response.status_code == 200:
+            try:
+                from .models import AuditLog
+                user = Usuario.objects.get(username=request.data.get('username', ''))
+                AuditLog.objects.create(
+                    usuario     = user,
+                    accion      = 'LOGIN',
+                    descripcion = f'Inicio de sesion exitoso: {user.username}',
+                    ip_address  = _get_ip(request),
+                    extra       = {'rol': user.rol},
+                )
+            except Exception:
+                pass
+        return response
+
+
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -197,6 +218,16 @@ class LogoutView(APIView):
                 RefreshToken(refresh_token).blacklist()
             except TokenError:
                 pass
+        try:
+            from .models import AuditLog
+            AuditLog.objects.create(
+                usuario     = request.user,
+                accion      = 'LOGOUT',
+                descripcion = f'Cierre de sesion: {request.user.username}',
+                ip_address  = _get_ip(request),
+            )
+        except Exception:
+            pass
         return Response(status=status.HTTP_205_RESET_CONTENT)
 
 
